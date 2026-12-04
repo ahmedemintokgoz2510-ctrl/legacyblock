@@ -1,0 +1,54 @@
+name: Build LegacyBlock APK
+
+on:
+  workflow_dispatch:        # Actions sekmesinden elle "Run workflow"
+  push:
+    branches: [main, master]
+    paths:
+      - 'LegacyBlock-source.zip'
+      - '.github/workflows/build-apk.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Zip'i aç
+        run: unzip -q LegacyBlock-source.zip -d src
+
+      - name: Bağımlılıkları kur
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gettext
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: İmza anahtarı oluştur (APK kurulabilsin diye)
+        run: |
+          keytool -genkeypair -v -keystore "$RUNNER_TEMP/ci.jks" \
+            -storepass legacyblock -keypass legacyblock \
+            -alias legacyblock -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=LegacyBlock"
+          cat > src/luanti-master/android/local.properties <<EOF
+          keystore=$RUNNER_TEMP/ci.jks
+          keystore.password=legacyblock
+          key=legacyblock
+          key.password=legacyblock
+          EOF
+
+      - name: APK derle
+        working-directory: src/luanti-master/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease
+
+      - name: APK'ları yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: LegacyBlock-apk
+          path: src/luanti-master/android/app/build/outputs/apk/release/*.apk
